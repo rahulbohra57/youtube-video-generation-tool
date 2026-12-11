@@ -1,6 +1,12 @@
 # app/main.py
 
 import os
+
+# On Vercel, credentials arrive as GCP_SERVICE_ACCOUNT_JSON; materialise them
+# for google-cloud clients before any of them are created. No-op elsewhere.
+from api._shared import setup_credentials
+setup_credentials()
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse
