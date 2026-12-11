@@ -17,6 +17,13 @@ def setup_credentials() -> None:
         return
     key_path = "/tmp/gcp_key.json"
     if not os.path.exists(key_path):
+        # Keys pasted into a dashboard often carry literal newlines inside
+        # "private_key", which strict JSON rejects. Parse leniently and
+        # re-serialise so google-auth gets valid JSON.
+        try:
+            key = json.dumps(json.loads(key, strict=False))
+        except json.JSONDecodeError:
+            pass
         with open(key_path, "w") as f:
             f.write(key)
     os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = key_path
