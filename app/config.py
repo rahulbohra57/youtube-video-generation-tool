@@ -4,8 +4,10 @@ import os
 
 BUCKET_NAME = os.getenv("BUCKET_NAME", "yt-gen-app-bucket")
 
-TEMP_DIR = "tmp/"
-OUTPUT_DIR = "Output/"
+# On Vercel the deployment directory is read-only; only /tmp is writable.
+_WRITABLE_ROOT = "/tmp/" if os.getenv("VERCEL") else ""
+TEMP_DIR = f"{_WRITABLE_ROOT}tmp/"
+OUTPUT_DIR = f"{_WRITABLE_ROOT}Output/"
 TMP_RETENTION_DAYS = int(os.getenv("TMP_RETENTION_DAYS", "7"))
 ADMIN_DASHBOARD_SECRET = os.getenv("ADMIN_DASHBOARD_SECRET", "")
 CREATE_TOPIC_IDEMPOTENCY_TTL_SECONDS = int(os.getenv("CREATE_TOPIC_IDEMPOTENCY_TTL_SECONDS", "1200"))
