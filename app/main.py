@@ -30,6 +30,16 @@ cleanup_files_older_than(TEMP_DIR, TMP_RETENTION_DAYS)
 
 app = FastAPI()
 
+
+@app.exception_handler(Exception)
+async def log_unhandled_exception(request, exc):
+    # Serverless platforms don't always surface uncaught tracebacks; log them
+    # explicitly so 500s are diagnosable, then return the usual 500.
+    import logging
+    from fastapi.responses import PlainTextResponse
+    logging.getLogger("app").exception("Unhandled error on %s %s", request.method, request.url.path)
+    return PlainTextResponse("Internal Server Error", status_code=500)
+
 app.include_router(generate_router)
 app.include_router(research_router)
 app.include_router(webhook_router)
