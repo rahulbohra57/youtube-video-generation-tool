@@ -1087,6 +1087,50 @@
     }
 
     /* ─────────────────────────────────────────
+       PASSWORD DIALOG
+    ───────────────────────────────────────── */
+    .password-dialog {
+      margin: auto;
+      width: min(400px, calc(100vw - 40px));
+      padding: 28px;
+      background: var(--card2);
+      color: var(--text);
+      border: 1px solid var(--border-hi);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow);
+      font-family: var(--font-body);
+    }
+    .password-dialog::backdrop { background: rgba(5,6,13,0.8); }
+    .password-dialog label { display: block; font-size: 18px; font-weight: 600; }
+    .password-dialog p { margin: 8px 0 18px; font-size: 14px; line-height: 1.5; color: var(--text-mid); }
+    .password-dialog p.wrong { color: #ff7a87; }
+    .password-dialog input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 14px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border-hi);
+      border-radius: var(--radius);
+      font: inherit;
+      font-size: 16px;
+    }
+    .password-dialog input:focus-visible,
+    .password-dialog button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .password-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+    .password-actions button {
+      padding: 10px 18px;
+      border: 1px solid var(--border-hi);
+      border-radius: var(--radius);
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .password-actions button.primary { background: var(--gold); border-color: var(--gold); color: #05060d; }
+
+    /* ─────────────────────────────────────────
        SHARED ANIMATIONS
     ───────────────────────────────────────── */
     @keyframes fadeUp {
@@ -1295,6 +1339,18 @@
   <!-- Error toast -->
   <div class="error-toast" id="errorToast"></div>
 
+  <dialog class="password-dialog" id="passwordDialog" aria-describedby="passwordHint">
+    <form id="passwordForm">
+      <label for="passwordInput">Password</label>
+      <p id="passwordHint" role="status"></p>
+      <input id="passwordInput" type="password" autocomplete="current-password" required />
+      <div class="password-actions">
+        <button type="button" id="passwordCancel">Cancel</button>
+        <button type="submit" class="primary">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     /* ─────────────────────────────────────────
        STATE
@@ -1412,6 +1468,60 @@
     }
 
     /* ─────────────────────────────────────────
+       PASSWORD (generating costs money, so only the owner can do it)
+    ───────────────────────────────────────── */
+    const PASSWORD_KEY = 'autoframe_password';
+
+    // Resolves to the typed password, or null if cancelled.
+    function askPassword(wasWrong) {
+      const dialog = document.getElementById('passwordDialog');
+      const input = document.getElementById('passwordInput');
+      const hint = document.getElementById('passwordHint');
+      hint.textContent = wasWrong
+        ? 'That password is wrong. Try again.'
+        : 'Generating videos is limited to the owner of this app.';
+      hint.classList.toggle('wrong', !!wasWrong);
+      input.value = '';
+
+      return new Promise(resolve => {
+        let typed = null;
+        document.getElementById('passwordForm').onsubmit = e => {
+          e.preventDefault();
+          typed = input.value;
+          dialog.close();
+        };
+        document.getElementById('passwordCancel').onclick = () => dialog.close();
+        dialog.onclose = () => resolve(typed);
+        dialog.showModal();
+      });
+    }
+
+    // Asks once per browser tab. Returns false if cancelled.
+    async function signIn(wasWrong) {
+      if (!wasWrong && sessionStorage.getItem(PASSWORD_KEY)) return true;
+      sessionStorage.removeItem(PASSWORD_KEY);
+      const typed = await askPassword(wasWrong);
+      if (typed === null) return false;
+      sessionStorage.setItem(PASSWORD_KEY, typed);
+      return true;
+    }
+
+    async function postWithPassword(url) {
+      let ready = await signIn(false);
+      while (ready) {
+        const password = sessionStorage.getItem(PASSWORD_KEY);
+        // Browsers refuse to send other characters in a header.
+        const sendable = /^[\x20-\x7e]+$/.test(password);
+        const res = sendable
+          ? await fetch(url, { method: 'POST', headers: { 'X-Admin-Secret': password } })
+          : null;
+        if (res && res.status !== 401) return res;
+        ready = await signIn(true);
+      }
+      throw new Error('Password needed to generate videos.');
+    }
+
+    /* ─────────────────────────────────────────
        GENERATE
     ───────────────────────────────────────── */
     async function generateVideo() {
@@ -1424,6 +1534,8 @@
         setTimeout(() => input.style.boxShadow = '', 1200);
         return;
       }
+
+      if (!(await signIn(false))) return;
 
       currentTopic = topic;
 
@@ -1445,9 +1557,7 @@
       const progressTimers = startProgressSim();
 
       try {
-        const res = await fetch(`/generate?topic=${encodeURIComponent(topic)}&language=${selectedLanguage}&aspect_ratio=${encodeURIComponent(selectedRatio)}&voice_profile=${encodeURIComponent(selectedVoiceProfile)}`, {
-          method: 'POST',
-        });
+        const res = await postWithPassword(`/generate?topic=${encodeURIComponent(topic)}&language=${selectedLanguage}&aspect_ratio=${encodeURIComponent(selectedRatio)}&voice_profile=${encodeURIComponent(selectedVoiceProfile)}`);
 
         // Cancel sim timers
         progressTimers.forEach(clearTimeout);
@@ -1573,10 +1683,7 @@
       label.textContent = 'GENERATING…';
 
       try {
-        const res = await fetch(
-          `/generate-caption?topic=${encodeURIComponent(currentTopic)}&language=${selectedLanguage}`,
-          { method: 'POST' }
-        );
+        const res = await postWithPassword(`/generate-caption?topic=${encodeURIComponent(currentTopic)}&language=${selectedLanguage}`);
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));

@@ -1,6 +1,7 @@
 # app/routes/generate.py
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from app.security import require_generation_access
 from app.services.llm_service import (
     generate_script,
     generate_shorts_caption,
@@ -224,7 +225,7 @@ def list_voices(language: str = "en"):
     return {"language": language, "voices": get_voice_options(language)}
 
 
-@router.post("/generate")
+@router.post("/generate", dependencies=[Depends(require_generation_access)])
 def generate_video(
     background_tasks: BackgroundTasks,
     topic: str,
@@ -294,7 +295,7 @@ def generate_video(
     }
 
 
-@router.post("/generate/task")
+@router.post("/generate/task", dependencies=[Depends(require_generation_access)])
 def generate_task(payload: dict):
     """Called by Cloud Tasks to run the full pipeline for a selected news item.
 
@@ -356,7 +357,7 @@ def generate_task(payload: dict):
     return {"status": "ok"}
 
 
-@router.post("/generate-caption")
+@router.post("/generate-caption", dependencies=[Depends(require_generation_access)])
 def generate_caption(topic: str, language: str = "en"):
     if not topic or topic.strip() == "":
         raise HTTPException(status_code=400, detail="Topic is required")

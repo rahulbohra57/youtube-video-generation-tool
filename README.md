@@ -22,6 +22,7 @@ flowchart LR
 - **A reviewer step.** A second model pass edits the script, title and caption, and keeps the video between 15 and 58 seconds.
 - **Safe to retry.** Every job and scene is saved in Firestore. Duplicate tasks are skipped, and a restarted job can reuse finished scenes that are still on disk.
 - **Handles failure.** API limits trigger waits and retries. If a YouTube upload fails, the finished video is sent to Telegram for manual posting.
+- **Locked by default.** Starting a video needs a password, and stays off if none is set, so visitors can't run up API costs.
 - **Two languages.** English and Hindi voiceovers, with a choice of 10 voices.
 - **Tested.** Over 190 automated tests run on every push to `main`.
 
@@ -48,8 +49,9 @@ pip install -r requirements.txt
 export GCP_PROJECT_ID=your-project
 export BUCKET_NAME=your-bucket
 export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+export ADMIN_DASHBOARD_SECRET=choose-a-long-password
 
 uvicorn app.main:app --reload --port 8080
 ```
 
-Then open http://localhost:8080. The Telegram, YouTube and news features need their own keys, listed in `app/config.py`.
+Then open http://localhost:8080. The app asks for that password before it generates anything. The Telegram, YouTube and news features need their own keys, listed in `app/config.py`.

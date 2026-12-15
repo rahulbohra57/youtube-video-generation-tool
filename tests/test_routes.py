@@ -1,5 +1,15 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+AUTH = {"X-Admin-Secret": "test-password"}
+
+
+@pytest.fixture(autouse=True)
+def admin_password():
+    with patch("app.security.ADMIN_DASHBOARD_SECRET", "test-password"):
+        yield
+
 
 def test_generate_passes_aspect_ratio_to_services():
     """aspect_ratio query param is forwarded to generate_script and generate_image."""
@@ -18,7 +28,7 @@ def test_generate_passes_aspect_ratio_to_services():
          patch("app.routes.generate.ensure_dir"):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         resp = client.post("/generate?topic=black+holes&aspect_ratio=9:16")
 
     assert resp.status_code == 200
@@ -49,7 +59,7 @@ def test_generate_defaults_to_16x9():
          patch("app.routes.generate.ensure_dir"):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         client.post("/generate?topic=black+holes")
 
     mock_script.assert_called_once_with("black holes", language="en", aspect_ratio="16:9")
@@ -72,7 +82,7 @@ def test_generate_invalid_aspect_ratio_falls_back_to_16x9():
          patch("app.routes.generate.ensure_dir"):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         client.post("/generate?topic=black+holes&aspect_ratio=4:3")
 
     mock_script.assert_called_once_with("black holes", language="en", aspect_ratio="16:9")
@@ -86,7 +96,7 @@ def test_generate_caption_returns_caption():
     with patch("app.routes.generate.generate_shorts_caption", mock_caption):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         resp = client.post("/generate-caption?topic=black+holes&language=en")
     assert resp.status_code == 200
     data = resp.json()
@@ -100,7 +110,7 @@ def test_generate_caption_empty_topic_returns_400():
     with patch("app.routes.generate.generate_shorts_caption"):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         resp = client.post("/generate-caption?topic=")
     assert resp.status_code == 400
 
@@ -111,7 +121,7 @@ def test_generate_caption_defaults_language_to_en():
     with patch("app.routes.generate.generate_shorts_caption", mock_caption):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         client.post("/generate-caption?topic=jazz")
     mock_caption.assert_called_once_with("jazz", language="en")
 
@@ -120,7 +130,7 @@ def test_generate_returns_429_when_lock_is_held():
     with patch("app.routes.generate.firestore_service.acquire_video_lock", return_value=False):
         from app.main import app
         from fastapi.testclient import TestClient
-        client = TestClient(app)
+        client = TestClient(app, headers=AUTH)
         resp = client.post("/generate?topic=black+holes")
 
     assert resp.status_code == 429

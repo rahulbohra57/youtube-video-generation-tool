@@ -10,8 +10,9 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from app.config import SCHEDULER_SECRET, STORIES_CHAT_ID
+from app.security import require_generation_access
 from app.services import firestore_service
 
 router = APIRouter()
@@ -180,7 +181,7 @@ def _parse_iso_utc(dt_str: str) -> datetime:
         return datetime.now(timezone.utc)
 
 
-@router.post("/generate/stories-task")
+@router.post("/generate/stories-task", dependencies=[Depends(require_generation_access)])
 def generate_stories_task(payload: dict):
     """Called by Cloud Tasks to run the full Hindi story video pipeline.
 

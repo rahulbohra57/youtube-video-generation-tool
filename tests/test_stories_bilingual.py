@@ -103,12 +103,13 @@ def test_generate_stories_task_route_passes_language_to_generator():
     from unittest.mock import patch
     from fastapi.testclient import TestClient
 
-    with patch("app.agents.generator_agent.run") as mock_run, \
+    with patch("app.security.ADMIN_DASHBOARD_SECRET", "test-password"), \
+         patch("app.agents.generator_agent.run") as mock_run, \
          patch("app.services.firestore_service.get_job", return_value=None), \
          patch("app.services.firestore_service.create_or_update_job"), \
          patch("app.services.firestore_service.get_pipeline_state", return_value={"state": "processing", "active_batch_id": "b1"}):
         from app.main import app
-        client = TestClient(app)
+        client = TestClient(app, headers={"X-Admin-Secret": "test-password"})
         resp = client.post("/generate/stories-task", json={
             "headline": "The Last Promise",
             "code": "STORY01",
