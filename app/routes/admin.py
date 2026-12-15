@@ -1,10 +1,10 @@
 # app/routes/admin.py
 
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from app.config import ADMIN_DASHBOARD_SECRET
+from app.security import require_admin
 from app.services import firestore_service, youtube_service
 
 router = APIRouter()
@@ -19,14 +19,6 @@ def _parse_iso(ts: str | None):
         return datetime.fromisoformat(ts)
     except Exception:
         return None
-
-
-def _require_admin(request: Request):
-    if not ADMIN_DASHBOARD_SECRET:
-        return
-    provided = request.headers.get("X-Admin-Secret") or request.query_params.get("secret", "")
-    if provided != ADMIN_DASHBOARD_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
 
 
 def _hours_ago(hours: int) -> float:
@@ -81,15 +73,13 @@ def _genre_performance(jobs: list[dict], hours: int = 24 * 14) -> list[dict]:
     return out
 
 
-@router.get("/admin")
-def admin_page(request: Request):
-    _require_admin(request)
+@router.get("/admin", dependencies=[Depends(require_admin)])
+def admin_page():
     return FileResponse("app/static/admin.html")
 
 
-@router.get("/admin/metrics/summary")
-def admin_summary(request: Request, channel_id: str = "news"):
-    _require_admin(request)
+@router.get("/admin/metrics/summary", dependencies=[Depends(require_admin)])
+def admin_summary(channel_id: str = "news"):
     channel_id = _channel_id(channel_id)
     pipeline = firestore_service.get_pipeline_state(channel_id=channel_id)
     queue = firestore_service.get_queue_snapshot(channel_id=channel_id)
@@ -152,9 +142,8 @@ def admin_summary(request: Request, channel_id: str = "news"):
     }
 
 
-@router.get("/admin/metrics/jobs")
-def admin_jobs(request: Request, limit: int = 50, channel_id: str = "news"):
-    _require_admin(request)
+@router.get("/admin/metrics/jobs", dependencies=[Depends(require_admin)])
+def admin_jobs(limit: int = 50, channel_id: str = "news"):
     channel_id = _channel_id(channel_id)
     safe_limit = max(1, min(limit, 200))
     jobs = [
@@ -164,9 +153,8 @@ def admin_jobs(request: Request, limit: int = 50, channel_id: str = "news"):
     return {"channel_id": channel_id, "jobs": jobs}
 
 
-@router.get("/admin/metrics/failures")
-def admin_failures(request: Request, hours: int = 24, channel_id: str = "news"):
-    _require_admin(request)
+@router.get("/admin/metrics/failures", dependencies=[Depends(require_admin)])
+def admin_failures(hours: int = 24, channel_id: str = "news"):
     channel_id = _channel_id(channel_id)
     cutoff = _hours_ago(max(1, min(hours, 168)))
     jobs = [
@@ -187,9 +175,8 @@ def admin_failures(request: Request, hours: int = 24, channel_id: str = "news"):
     return {"channel_id": channel_id, "by_error_type": grouped, "failures": failures}
 
 
-@router.post("/admin/metrics/refresh-social")
-def refresh_social(request: Request, channel_id: str = "news"):
-    _require_admin(request)
+@router.post("/admin/metrics/refresh-social", dependencies=[Depends(require_admin)])
+def refresh_social(channel_id: str = "news"):
     channel_id = _channel_id(channel_id)
     try:
         stats = youtube_service.get_channel_stats(channel_id=channel_id)

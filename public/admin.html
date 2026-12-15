@@ -141,6 +141,14 @@
 
     let currentChannel = "news";
 
+    // Returns the data, or throws with the server's message (e.g. wrong password).
+    async function getJson(url) {
+      const res = await fetch(url, { headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.error || `The server returned an error (${res.status}).`);
+      return data;
+    }
+
     function fmt(n) { return Number(n || 0).toLocaleString(); }
     function esc(s) { return (s || "").replace(/[<>&]/g, c => ({ "<":"&lt;", ">":"&gt;", "&":"&amp;" }[c])); }
     function pillClass(status) {
@@ -157,8 +165,7 @@
     }
 
     async function loadSummary() {
-      const res = await fetch(`/admin/metrics/summary?channel_id=${currentChannel}`, { headers });
-      const data = await res.json();
+      const data = await getJson(`/admin/metrics/summary?channel_id=${currentChannel}`);
       const pressure = data.quota?.pressure || "low";
       const pressureClass = pressure === "high" ? "bad" : (pressure === "medium" ? "mid" : "ok");
       const genreRows = (data.genre_performance_14d || []).map(g => `
@@ -187,8 +194,7 @@
     }
 
     async function loadJobs() {
-      const res = await fetch(`/admin/metrics/jobs?limit=50&channel_id=${currentChannel}`, { headers });
-      const data = await res.json();
+      const data = await getJson(`/admin/metrics/jobs?limit=50&channel_id=${currentChannel}`);
       const rows = (data.jobs || []).map(j => `
         <tr>
           <td>${esc(j.updated_at || "-")}</td>
@@ -203,8 +209,7 @@
     }
 
     async function loadFailures() {
-      const res = await fetch(`/admin/metrics/failures?hours=24&channel_id=${currentChannel}`, { headers });
-      const data = await res.json();
+      const data = await getJson(`/admin/metrics/failures?hours=24&channel_id=${currentChannel}`);
       document.getElementById("failures").textContent = JSON.stringify(data.by_error_type || {}, null, 2);
     }
 
@@ -220,7 +225,12 @@
     }
 
     async function loadAll() {
-      await Promise.all([loadSummary(), loadJobs(), loadFailures()]);
+      try {
+        await Promise.all([loadSummary(), loadJobs(), loadFailures()]);
+      } catch (err) {
+        document.getElementById("cards").innerHTML =
+          `<div class="card"><div class="label">Can't load the dashboard</div><div class="meta">${esc(err.message)}</div></div>`;
+      }
     }
 
     document.getElementById("tab-news").addEventListener("click", async () => {

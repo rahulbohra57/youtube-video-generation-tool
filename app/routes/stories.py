@@ -10,21 +10,18 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from app.config import SCHEDULER_SECRET, STORIES_CHAT_ID
-from app.security import require_generation_access
+from fastapi import APIRouter, Depends, HTTPException
+from app.config import STORIES_CHAT_ID
+from app.security import require_generation_access, require_scheduler
 from app.services import firestore_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/stories/run")
-def stories_run(request: Request):
+@router.post("/stories/run", dependencies=[Depends(require_scheduler)])
+def stories_run():
     """Called by Cloud Scheduler at 7am, 11am, 2pm, 6pm IST. Generates a new Hindi moral story."""
-    secret = request.headers.get("X-Scheduler-Secret", "")
-    if secret != SCHEDULER_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
     try:
         from app.agents import story_researcher
         public_id = story_researcher.run()
@@ -36,12 +33,9 @@ def stories_run(request: Request):
     return {"status": "ok", "public_id": public_id}
 
 
-@router.post("/stories/daily-digest")
-def stories_daily_digest(request: Request):
+@router.post("/stories/daily-digest", dependencies=[Depends(require_scheduler)])
+def stories_daily_digest():
     """Called by Cloud Scheduler at 8:30am IST. Sends Tell Me Why stats to stories Telegram."""
-    secret = request.headers.get("X-Scheduler-Secret", "")
-    if secret != SCHEDULER_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
     if not STORIES_CHAT_ID:
         return {"status": "skipped", "reason": "STORIES_CHAT_ID not configured"}
     try:

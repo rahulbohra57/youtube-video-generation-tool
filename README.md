@@ -24,7 +24,7 @@ flowchart LR
 - **Handles failure.** API limits trigger waits and retries. If a YouTube upload fails, the finished video is sent to Telegram for manual posting.
 - **Locked by default.** Starting a video needs a password, and stays off if none is set, so visitors can't run up API costs.
 - **Two languages.** English and Hindi voiceovers, with a choice of 10 voices.
-- **Tested.** Over 190 automated tests run on every push to `main`.
+- **Tested.** Over 300 automated tests run on every push to `main`.
 
 ## Tech stack
 

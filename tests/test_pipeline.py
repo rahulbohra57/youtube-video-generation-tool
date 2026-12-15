@@ -1083,7 +1083,7 @@ def _make_app():
     return app
 
 
-@patch("app.routes.research.SCHEDULER_SECRET", "mysecret")
+@patch("app.security.SCHEDULER_SECRET", "mysecret")
 @patch("app.routes.research.lead_researcher")
 def test_research_run_requires_secret(mock_lr):
     client = TestClient(_make_app())
@@ -1091,7 +1091,7 @@ def test_research_run_requires_secret(mock_lr):
     assert resp.status_code == 403
 
 
-@patch("app.routes.research.SCHEDULER_SECRET", "mysecret")
+@patch("app.security.SCHEDULER_SECRET", "mysecret")
 @patch("app.routes.research.lead_researcher")
 def test_research_run_triggers_lead_researcher(mock_lr):
     mock_lr.run.return_value = "batch_001"
@@ -1102,7 +1102,7 @@ def test_research_run_triggers_lead_researcher(mock_lr):
     assert resp.json()["batch_id"] == "batch_001"
 
 
-@patch("app.routes.research.SCHEDULER_SECRET", "mysecret")
+@patch("app.security.SCHEDULER_SECRET", "mysecret")
 @patch("app.routes.research.lead_researcher")
 def test_research_run_returns_skipped_when_no_batch(mock_lr):
     mock_lr.run.return_value = None

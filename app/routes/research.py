@@ -1,21 +1,18 @@
 # app/routes/research.py
 
 import logging
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from app.agents import lead_researcher
-from app.config import SCHEDULER_SECRET
+from app.security import require_scheduler
 from app.services import firestore_service
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/research/run")
-def run_research(request: Request):
+@router.post("/research/run", dependencies=[Depends(require_scheduler)])
+def run_research():
     """Called by Cloud Scheduler every 4h (12am, 4am, 8am, 12pm, 4pm, 8pm IST)."""
-    secret = request.headers.get("X-Scheduler-Secret", "")
-    if secret != SCHEDULER_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
     try:
         batch_id = lead_researcher.run()
     except Exception as e:
@@ -26,12 +23,9 @@ def run_research(request: Request):
     return {"status": "ok", "batch_id": batch_id}
 
 
-@router.post("/research/update-analytics")
-def update_analytics(request: Request):
+@router.post("/research/update-analytics", dependencies=[Depends(require_scheduler)])
+def update_analytics():
     """Called by Cloud Scheduler daily. Fetches YouTube analytics and runs fortnightly schedule update."""
-    secret = request.headers.get("X-Scheduler-Secret", "")
-    if secret != SCHEDULER_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
     try:
         # Fortnightly domain schedule update (no-ops if < 14 days since last update)
         schedule_updated = lead_researcher.update_domain_schedule()
@@ -55,8 +49,8 @@ def update_analytics(request: Request):
         raise HTTPException(status_code=500, detail="update_analytics_failed")
 
 
-@router.post("/research/refresh-youtube-auth")
-def refresh_youtube_auth(request: Request):
+@router.post("/research/refresh-youtube-auth", dependencies=[Depends(require_scheduler)])
+def refresh_youtube_auth():
     """Called by Cloud Scheduler every 6h to proactively refresh YouTube OAuth tokens.
 
     Refreshes access tokens for both channels before they expire. On failure sends
@@ -64,9 +58,6 @@ def refresh_youtube_auth(request: Request):
     before the next video generation run is affected. Always returns 200 so
     Cloud Scheduler does not retry on failure (Telegram alert is the signal).
     """
-    secret = request.headers.get("X-Scheduler-Secret", "")
-    if secret != SCHEDULER_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
 
     from app.services import youtube_service
     from app.services.telegram_service import send_message
@@ -99,12 +90,9 @@ def refresh_youtube_auth(request: Request):
     return {"status": "ok", "results": results}
 
 
-@router.post("/research/daily-digest")
-def daily_digest(request: Request):
+@router.post("/research/daily-digest", dependencies=[Depends(require_scheduler)])
+def daily_digest():
     """Called by Cloud Scheduler daily at 8am IST."""
-    secret = request.headers.get("X-Scheduler-Secret", "")
-    if secret != SCHEDULER_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
     try:
         lead_researcher.send_daily_digest()
     except Exception as e:

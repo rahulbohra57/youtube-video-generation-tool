@@ -121,10 +121,13 @@ def _run_pipeline_background(
             })
             return
 
+        firestore_service.create_or_update_job(job_id, {"stage": "scenes", "total_scenes": len(scenes)})
+
         music_genre = classify_music_genre(topic)
         print(f"🎵 Music genre selected: {music_genre}")
 
         video_clips = []
+        used_scenes = []  # shown on the results page
 
         # ── 2. Process scenes ─────────────────────────────────────────────────
         for i, scene in enumerate(scenes):
@@ -157,6 +160,7 @@ def _run_pipeline_background(
                 )
 
                 video_clips.append((image_path, audio_path, narration))
+                used_scenes.append({"visual": str(scene.get("visual")), "narration": str(narration)})
                 time.sleep(2)
 
             except Exception as scene_error:
@@ -182,11 +186,13 @@ def _run_pipeline_background(
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         output_filename = f"final_{timestamp}.mp4"
         output_path = os.path.join(OUTPUT_DIR, output_filename)
+        firestore_service.create_or_update_job(job_id, {"stage": "render"})
         create_video(video_clips, output_path, music_genre=music_genre, language=language)
 
         firestore_service.create_or_update_job(job_id, {
             "video_path": output_path,
             "num_scenes": len(video_clips),
+            "scenes": used_scenes,
         })
 
         # ── 4. Upload to GCS for durable storage ─────────────────────────────

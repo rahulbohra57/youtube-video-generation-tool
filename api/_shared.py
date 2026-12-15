@@ -1,5 +1,6 @@
 # api/_shared.py
 """Shared helpers for Vercel serverless functions."""
+import hmac
 import json
 import os
 
@@ -30,11 +31,14 @@ def setup_credentials() -> None:
 
 
 def require_admin(headers: dict, query_params: dict, secret: str) -> bool:
-    """Return True if the request passes admin auth, False if it should be rejected."""
+    """Return True if the request passes admin auth, False if it should be rejected.
+
+    Always False when no password is configured.
+    """
     if not secret:
-        return True
+        return False
     provided = headers.get("x-admin-secret", "") or query_params.get("secret", [""])[0]
-    return provided == secret
+    return hmac.compare_digest(provided.encode("utf-8"), secret.encode("utf-8"))
 
 
 def json_response(handler, code: int, data: dict) -> None:

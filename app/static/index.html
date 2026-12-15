@@ -1418,8 +1418,9 @@
       line.innerHTML = `
         <span class="log-time">${now()}</span>
         <span class="log-tag ${tagClass}">[${tag}]</span>
-        <span class="log-msg">${msg}</span>
+        <span class="log-msg"></span>
       `;
+      line.querySelector('.log-msg').textContent = msg;
 
       body.insertBefore(line, cursor);
       body.scrollTop = body.scrollHeight;
@@ -1448,23 +1449,84 @@
     }
 
     /* ─────────────────────────────────────────
-       SIMULATED PROGRESS WHILE WAITING
+       FOLLOW A JOB UNTIL THE VIDEO IS READY
     ───────────────────────────────────────── */
-    function startProgressSim() {
-      const steps = [
-        { delay: 400,  fn: () => { setPipeStep('script', 'active'); log('Connecting to Gemini 2.5 Flash...'); } },
-        { delay: 1800, fn: () => { log('Generating script & scene breakdown...'); } },
-        { delay: 8000, fn: () => { setPipeStep('script', 'done'); setPipeStep('images', 'active'); log('Script complete. Queuing Imagen 3 (002)...', 'OK'); } },
-        { delay: 9000, fn: () => { log('Generating scene images (this may take 1–3 min)...'); } },
-        { delay: 25000, fn: () => { log('Images rendering — waiting for quota window...', 'WARN'); } },
-        { delay: 50000, fn: () => { setPipeStep('images', 'done'); setPipeStep('audio', 'active'); log('Images complete. Starting multi-voice TTS...', 'OK'); } },
-        { delay: 52000, fn: () => { log(`Voice synthesis (${selectedLanguage === 'hi' ? 'Hindi' : 'English'})...`); } },
-        { delay: 65000, fn: () => { setPipeStep('audio', 'done'); setPipeStep('render', 'active'); log('Audio complete. Compositing video...', 'OK'); } },
-        { delay: 70000, fn: () => { log('MoviePy encoding at 24fps — finalizing...'); } },
-      ];
+    const POLL_MS = 5000;
+    const MAX_FAILED_CHECKS = 6;             // in a row, before giving up
+    const MAX_QUIET_MS = 15 * 60 * 1000;     // no progress for this long means the job has stopped
 
-      const timers = steps.map(({ delay, fn }) => setTimeout(fn, delay));
-      return timers;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    async function fetchJob(jobId) {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 20000);
+      try {
+        const res = await fetch(`/jobs/${encodeURIComponent(jobId)}`, { signal: abort.signal });
+        return res.ok ? await res.json() : null;
+      } catch (err) {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Shows real progress from the job record. `seen` remembers what was already logged.
+    function showProgress(job, seen) {
+      const once = (key, msg, tag) => { if (!seen.has(key)) { seen.add(key); log(msg, tag); } };
+
+      if (!job.stage) return;
+      setPipeStep('script', 'done');
+      once('script', `Script ready: ${job.total_scenes} scenes.`, 'OK');
+
+      if (job.stage === 'scenes') {
+        setPipeStep('images', 'active');
+        setPipeStep('audio', 'active');
+      }
+      Object.entries(job.scene_progress || {}).forEach(([i, scene]) => {
+        const n = Number(i) + 1;
+        if (scene.status === 'completed') once(`done${i}`, `Scene ${n} of ${job.total_scenes}: voice and image ready.`, 'OK');
+        if (scene.status === 'failed') once(`failed${i}`, `Scene ${n} of ${job.total_scenes} failed and will be left out.`, 'WARN');
+      });
+      if (job.stage === 'render') {
+        setPipeStep('images', 'done');
+        setPipeStep('audio', 'done');
+        setPipeStep('render', 'active');
+        once('render', 'Editing the video. This can take a few minutes.');
+      }
+    }
+
+    // Resolves with the finished job, or throws with a message for the person waiting.
+    async function waitForVideo(jobId) {
+      const seen = new Set();
+      let failedChecks = 0;
+      let lastUpdate = '';
+      let lastChange = Date.now();
+
+      while (true) {
+        await wait(POLL_MS);
+        const job = await fetchJob(jobId);
+
+        if (!job) {
+          failedChecks += 1;
+          if (failedChecks >= MAX_FAILED_CHECKS) {
+            throw new Error("Lost contact with the job. The video may still finish, so check before starting another.");
+          }
+          continue;
+        }
+        failedChecks = 0;
+        showProgress(job, seen);
+
+        if (job.status === 'completed' && job.video_url) return job;
+        if (job.status === 'failed' || job.status === 'cancelled') {
+          throw new Error(job.error_message || 'The video could not be made.');
+        }
+        if (job.updated_at !== lastUpdate) {
+          lastUpdate = job.updated_at;
+          lastChange = Date.now();
+        } else if (Date.now() - lastChange > MAX_QUIET_MS) {
+          throw new Error('The job has stopped making progress. Try again.');
+        }
+      }
     }
 
     /* ─────────────────────────────────────────
@@ -1552,27 +1614,25 @@
       // Clear console
       const consoleEl = document.getElementById('consoleLog');
       consoleEl.innerHTML = '<span class="cursor"></span>';
+      ['script','images','audio','render'].forEach(s => setPipeStep(s, ''));
+      setPipeStep('script', 'active');
       log(`Starting generation for: "${topic}"`);
-
-      const progressTimers = startProgressSim();
 
       try {
         const res = await postWithPassword(`/generate?topic=${encodeURIComponent(topic)}&language=${selectedLanguage}&aspect_ratio=${encodeURIComponent(selectedRatio)}&voice_profile=${encodeURIComponent(selectedVoiceProfile)}`);
-
-        // Cancel sim timers
-        progressTimers.forEach(clearTimeout);
 
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           throw new Error(errData.detail || `HTTP ${res.status}`);
         }
 
-        const data = await res.json();
+        const { job_id: jobId } = await res.json();
+        log('Writing the script...');
+        const data = await waitForVideo(jobId);
 
         // Mark all done
         ['script','images','audio','render'].forEach(s => setPipeStep(s, 'done'));
-        log(`Pipeline complete — ${data.num_scenes} scene(s) rendered.`, 'OK');
-        log(`Video saved: ${data.video_path}`, 'OK');
+        log('Video ready.', 'OK');
 
         setStatus('done');
 
@@ -1580,7 +1640,6 @@
         setTimeout(() => showResults(data, topic), 800);
 
       } catch (err) {
-        progressTimers.forEach(clearTimeout);
         log(`Generation failed: ${err.message}`, 'ERROR');
         setStatus('');
         showError(err.message);
@@ -1602,12 +1661,13 @@
       document.getElementById('processingSection').style.display = 'none';
       document.getElementById('resultsSection').style.display = 'block';
 
-      // Scene cards (reconstructed from num_scenes since API doesn't return scene data)
+      // Scene cards
+      const scenes = data.scenes || [];
       const grid = document.getElementById('scenesGrid');
       grid.innerHTML = '';
       document.getElementById('scenesCount').textContent = `${data.num_scenes} SCENES`;
 
-      for (let i = 0; i < data.num_scenes; i++) {
+      for (let i = 0; i < scenes.length; i++) {
         const card = document.createElement('div');
         card.className = 'scene-card';
         card.style.animationDelay = `${i * 0.1}s`;
@@ -1618,12 +1678,14 @@
           </div>
           <div class="scene-body">
             <div class="scene-visual-label">VISUAL PROMPT</div>
-            <div class="scene-visual-text">Scene ${i + 1} from "${topic}"</div>
+            <div class="scene-visual-text"></div>
             <div class="scene-divider"></div>
             <div class="scene-narration-label">NARRATION</div>
-            <div class="scene-narration-text">Generated narration for scene ${i + 1}.</div>
+            <div class="scene-narration-text"></div>
           </div>
         `;
+        card.querySelector('.scene-visual-text').textContent = scenes[i].visual;
+        card.querySelector('.scene-narration-text').textContent = scenes[i].narration;
         grid.appendChild(card);
       }
 
